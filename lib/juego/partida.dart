@@ -2,6 +2,7 @@ import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 
+import 'avatar.dart';
 import 'modelos.dart';
 
 /// Reglas y estado del juego. No sabe nada de pantallas ni de guardado.
@@ -29,6 +30,8 @@ class Partida extends ChangeNotifier {
   final List<Premio> premios = [];
   final List<Evento> diario = [];
   final Set<String> _hechasHoy = {};
+  final Set<String> _cosmeticos = {...cosmeticosIniciales};
+  Aspecto aspecto = Aspecto();
 
   late String _diaActual;
   int xpTotal = 0;
@@ -180,6 +183,38 @@ class Partida extends ChangeNotifier {
     return true;
   }
 
+  // --- Avatar ---
+
+  bool tiene(Cosmetico c) => _cosmeticos.contains(c.id);
+
+  /// Compra un cosmético y se lo pone. También depende de la tienda abierta.
+  bool comprarCosmetico(Cosmetico c) {
+    cerrarDiasPasados();
+    if (tiene(c) || tiendaCerrada || monedas < c.precio) return false;
+    monedas -= c.precio;
+    _cosmeticos.add(c.id);
+    aspecto.puesto[c.ranura] = c.id;
+    _anotar('Compraste "${c.nombre}" por ${c.precio} monedas');
+    notifyListeners();
+    return true;
+  }
+
+  /// Se pone un cosmético, o se lo quita si ya lo llevaba.
+  void alternarCosmetico(Cosmetico c) {
+    if (!tiene(c)) return;
+    if (aspecto.puesto[c.ranura] == c.id) {
+      aspecto.puesto.remove(c.ranura);
+    } else {
+      aspecto.puesto[c.ranura] = c.id;
+    }
+    notifyListeners();
+  }
+
+  void cambiarCuerpo(void Function(Aspecto) cambio) {
+    cambio(aspecto);
+    notifyListeners();
+  }
+
   // --- Plan ---
 
   /// Sustituye las misiones y los premios por los de un plan, sin tocar el
@@ -296,6 +331,8 @@ class Partida extends ChangeNotifier {
     'minutosPendientes': minutosPendientes,
     'castigoHasta': castigoHasta?.toIso8601String(),
     'hechasHoy': _hechasHoy.toList(),
+    'cosmeticos': _cosmeticos.toList(),
+    'aspecto': aspecto.toJson(),
     'misiones': [for (final m in misiones) m.toJson()],
     'premios': [for (final p in premios) p.toJson()],
     'diario': [for (final e in diario) e.toJson()],
@@ -317,6 +354,11 @@ class Partida extends ChangeNotifier {
     final hechas = (j['hechasHoy'] as List).cast<String>().toList();
     final ms = lista('misiones').map(Mision.fromJson).toList();
     final ps = lista('premios').map(Premio.fromJson).toList();
+    // Las partidas guardadas antes de existir el avatar no traen estos datos.
+    final ropa = (j['cosmeticos'] as List?)?.cast<String>().toSet() ?? {};
+    final cuerpo = j['aspecto'] == null
+        ? Aspecto()
+        : Aspecto.fromJson(j['aspecto'] as Map<String, dynamic>);
     final es = lista('diario').map(Evento.fromJson).toList();
 
     _diaActual = dia;
@@ -335,6 +377,11 @@ class Partida extends ChangeNotifier {
     premios
       ..clear()
       ..addAll(ps);
+    _cosmeticos
+      ..clear()
+      ..addAll(cosmeticosIniciales)
+      ..addAll(ropa);
+    aspecto = cuerpo;
     diario
       ..clear()
       ..addAll(es);

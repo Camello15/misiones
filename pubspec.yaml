@@ -91,3 +91,9 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+  fonts:
+    - family: Jersey
+      fonts:
+        - asset: assets/fuentes/Jersey10.ttf
+  assets:
+    - assets/fuentes/OFL.txt

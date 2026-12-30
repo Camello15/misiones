@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:misiones/atajos.dart';
+import 'package:misiones/juego/avatar.dart';
 import 'package:misiones/juego/modelos.dart';
 import 'package:misiones/juego/partida.dart';
 
@@ -177,5 +178,53 @@ void main() {
       urlBloqueo(DateTime(2026, 12, 31, 23, 59, 30)).toString(),
       'shortcuts://run-shortcut?name=Castigo&input=text&text=202701010000',
     );
+  });
+
+  group('avatar', () {
+    final capa = cosmeticosPorId['capa']!;
+
+    test('comprar cobra una vez, lo pone y se guarda', () {
+      p.monedas = 200;
+      expect(p.comprarCosmetico(capa), isTrue);
+      expect(p.comprarCosmetico(capa), isFalse);
+      expect(p.monedas, 20);
+      final otra = Partida(reloj: () => ahora)
+        ..cargar(jsonDecode(jsonEncode(p.toJson())) as Map<String, dynamic>);
+      expect(otra.tiene(capa), isTrue);
+      expect(otra.aspecto.puesto[Ranura.espalda], 'capa');
+    });
+
+    test('no se compra sin monedas ni con castigo', () {
+      expect(p.comprarCosmetico(capa), isFalse);
+      p
+        ..monedas = 500
+        ..minutosPendientes = 120;
+      expect(p.comprarCosmetico(capa), isFalse);
+      p.alternarCosmetico(capa);
+      expect(p.aspecto.puesto[Ranura.espalda], isNull);
+    });
+
+    test('una partida anterior al avatar se carga sin perder nada', () {
+      p.completar(crear());
+      final vieja = jsonDecode(jsonEncode(p.toJson())) as Map<String, dynamic>
+        ..remove('aspecto')
+        ..remove('cosmeticos');
+      final otra = Partida(reloj: () => ahora)..cargar(vieja);
+      expect((otra.monedas, otra.misiones.length), (12, 1));
+      expect(otra.aspecto.puesto[Ranura.camiseta], 'camiseta_basica');
+    });
+
+    test('todos los dibujos son válidos y caben en la escena', () {
+      expect(cosmeticosPorId.length, catalogo.length);
+      for (final c in catalogo) {
+        for (final (x, y) in dibujarCosmetico(c).keys) {
+          expect(x >= -4 && x < 30 && y >= -6 && y < 31, isTrue, reason: c.id);
+        }
+        dibujarAvatar(p.aspecto, probando: c);
+      }
+      for (var i = 0; i < peinados.length; i++) {
+        dibujarAvatar(p.aspecto..pelo = i);
+      }
+    });
   });
 }

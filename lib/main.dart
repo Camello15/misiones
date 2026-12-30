@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'juego/partida.dart';
 import 'ui/inicio.dart';
+import 'ui/tema.dart';
 
 const _clave = 'partida';
 
@@ -32,12 +33,7 @@ class MisionesApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'Misiones',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: const Color(0xFFFFB300),
-        brightness: Brightness.dark,
-      ),
-    ),
+    theme: temaJuego(),
     home: Inicio(partida: partida),
   );
 }
