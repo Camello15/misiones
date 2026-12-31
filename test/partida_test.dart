@@ -24,7 +24,7 @@ void main() {
   }
 
   Mision crear([Dificultad d = Dificultad.media, Set<int> dias = todos]) {
-    p.crearMision('Estudiar', d, dias);
+    p.crearMision('Estudiar', d, dias, obligatoria: true);
     return p.misiones.last;
   }
 
@@ -226,5 +226,134 @@ void main() {
         dibujarAvatar(p.aspecto..pelo = i);
       }
     });
+  });
+
+  test('fallar una opcional no quita vida ni castiga', () {
+    p.completar(crear());
+    p.crearMision('Estirar', Dificultad.facil, todos);
+    pasarDias(1);
+    expect((p.vida, p.minutosPendientes, p.racha), (100, 0, 1));
+    expect(p.monedas, 12); // sin el extra de día perfecto
+  });
+
+  test('sin hacer nada se pierde la racha aunque todo sea opcional', () {
+    p.racha = 3;
+    p.crearMision('Estirar', Dificultad.facil, todos);
+    pasarDias(1);
+    expect((p.vida, p.racha, p.minutosPendientes), (100, 0, 0));
+  });
+
+  group('misión 3 veces por semana', () {
+    late Mision m;
+
+    // Se crea el lunes 4 de enero de 2027.
+    setUp(() {
+      ahora = DateTime(2027, 1, 4, 10);
+      p = Partida(reloj: () => ahora)
+        ..crearMision(
+          'Entrenar',
+          Dificultad.dificil,
+          todos,
+          obligatoria: true,
+          vecesSemana: 3,
+        );
+      m = p.misiones.single;
+    });
+
+    test('faltar un día no castiga y desaparece al llegar a 3', () {
+      p.completar(m);
+      pasarDias(2);
+      expect((p.vida, p.minutosPendientes), (100, 0));
+      p.completar(m);
+      pasarDias(1);
+      p.completar(m);
+      expect(p.misionesDeHoy, [m]);
+      expect(p.rachaDe(m), 1);
+      pasarDias(1);
+      expect(p.misionesDeHoy, isEmpty);
+      pasarDias(3); // lunes siguiente
+      expect(p.misionesDeHoy, [m]);
+      expect((p.vida, p.rachaDe(m)), (100, 1));
+    });
+
+    test('el domingo cobra cada vez que faltó', () {
+      p.completar(m);
+      pasarDias(7);
+      expect((p.vida, p.minutosPendientes), (60, 120));
+    });
+
+    test('la primera semana a medias no castiga', () {
+      ahora = DateTime(2027, 1, 7, 10);
+      final q = Partida(reloj: () => ahora)
+        ..crearMision(
+          'Entrenar',
+          Dificultad.dificil,
+          todos,
+          obligatoria: true,
+          vecesSemana: 3,
+        );
+      ahora = DateTime(2027, 1, 11, 10);
+      q.cerrarDiasPasados();
+      expect(q.vida, 100);
+      ahora = DateTime(2027, 1, 18, 10);
+      q.cerrarDiasPasados();
+      expect(q.vida, 40);
+    });
+
+    test('retirarla no evita la revisión del domingo', () {
+      p.completar(m);
+      pasarDias(1);
+      p.retirarMision(m);
+      pasarDias(6);
+      expect(p.vida, 60);
+      expect(p.misiones, isEmpty);
+    });
+  });
+
+  test('la racha de una misión salta los días que no toca', () {
+    ahora = DateTime(2027, 1, 4, 10); // lunes
+    p = Partida(reloj: () => ahora);
+    final m = crear(Dificultad.media, {1, 3});
+    p.completar(m);
+    pasarDias(2);
+    expect(p.rachaDe(m), 1);
+    p.completar(m);
+    pasarDias(1);
+    expect(p.rachaDe(m), 2);
+    pasarDias(5); // martes: falló el lunes
+    expect(p.rachaDe(m), 0);
+  });
+
+  test('caer en un mal hábito quita monedas y suma 1 hora de castigo', () {
+    p
+      ..monedas = 30
+      ..crearMalHabito('Comida chatarra', 20);
+    final h = p.malosHabitos.single;
+    pasarDias(3);
+    expect(p.diasSinCaer(h), 3);
+    p.caerEn(h);
+    expect((p.monedas, p.minutosPendientes, p.vida), (10, 60, 100));
+    expect(p.diasSinCaer(h), 0);
+    p.caerEn(h);
+    expect(p.monedas, 0);
+    final otra = Partida(reloj: () => ahora)
+      ..cargar(jsonDecode(jsonEncode(p.toJson())) as Map<String, dynamic>);
+    expect(otra.malosHabitos.single.nombre, 'Comida chatarra');
+  });
+
+  test('una partida antigua conserva lo hecho hoy y sus reglas', () {
+    final m = crear();
+    final vieja = jsonDecode(jsonEncode(p.toJson())) as Map<String, dynamic>
+      ..remove('malosHabitos')
+      ..['hechasHoy'] = [m.id];
+    ((vieja['misiones'] as List).single as Map<String, dynamic>)
+      ..remove('fechas')
+      ..remove('categoria')
+      ..remove('obligatoria')
+      ..remove('vecesSemana');
+    final otra = Partida(reloj: () => ahora)..cargar(vieja);
+    expect(otra.estaHecha(otra.misiones.single), isTrue);
+    expect(otra.misiones.single.obligatoria, isTrue);
+    expect(otra.misiones.single.categoria, Categoria.general);
   });
 }

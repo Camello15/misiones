@@ -29,6 +29,22 @@ String claveDia(DateTime f) =>
 
 DateTime diaSiguiente(DateTime f) => DateTime(f.year, f.month, f.day + 1);
 
+/// Lunes de la semana de [f]. Las semanas van de lunes a domingo.
+DateTime lunesDe(DateTime f) =>
+    DateTime(f.year, f.month, f.day - (f.weekday - 1));
+
+enum Categoria {
+  gym('Gym', '💪'),
+  comida('Comida', '🍎'),
+  casa('Casa', '🏠'),
+  general('General', '⚡');
+
+  const Categoria(this.nombre, this.emoji);
+
+  final String nombre;
+  final String emoji;
+}
+
 class Mision {
   Mision({
     required this.id,
@@ -39,8 +55,12 @@ class Mision {
     this.hora,
     this.icono,
     this.foto,
+    this.categoria = Categoria.general,
+    this.obligatoria = false,
+    this.vecesSemana,
     this.retiradaDesde,
-  });
+    Set<String>? fechas,
+  }) : fechas = fechas ?? {};
 
   factory Mision.fromJson(Map<String, dynamic> j) => Mision(
     id: j['id'] as String,
@@ -50,6 +70,11 @@ class Mision {
     creada: j['creada'] as String,
     hora: j['hora'] as String?,
     icono: j['icono'] as String?,
+    // Antes de existir estos campos, toda misión fallada bajaba vida.
+    categoria: Categoria.values.byName(j['categoria'] as String? ?? 'general'),
+    obligatoria: j['obligatoria'] as bool? ?? true,
+    vecesSemana: j['vecesSemana'] as int?,
+    fechas: (j['fechas'] as List?)?.cast<String>().toSet(),
     foto: j['foto'] == null ? null : base64Decode(j['foto'] as String),
     retiradaDesde: j['retiradaDesde'] as String?,
   );
@@ -57,6 +82,17 @@ class Mision {
   final String id;
   String titulo;
   final Dificultad dificultad;
+
+  Categoria categoria;
+
+  /// Si se falla, baja la vida y trae castigo. Las demás solo no dan premio.
+  final bool obligatoria;
+
+  /// Si no es null, se cumple este número de veces por semana, el día que sea.
+  final int? vecesSemana;
+
+  /// Días en que se cumplió.
+  final Set<String> fechas;
 
   /// Días de la semana en que toca: 1 = lunes … 7 = domingo.
   final Set<int> dias;
@@ -74,12 +110,34 @@ class Mision {
   /// Primer día en que ya no cuenta (null = sigue activa).
   String? retiradaDesde;
 
-  bool tocaEl(DateTime dia) {
+  bool activaEl(DateTime dia) {
     final clave = claveDia(dia);
     final retirada = retiradaDesde;
-    return dias.contains(dia.weekday) &&
-        clave.compareTo(creada) >= 0 &&
+    return clave.compareTo(creada) >= 0 &&
         (retirada == null || clave.compareTo(retirada) < 0);
+  }
+
+  bool hechaEl(DateTime dia) => fechas.contains(claveDia(dia));
+
+  /// Las semanales aparecen cada día hasta completar las veces pedidas.
+  bool tocaEl(DateTime dia) {
+    if (!activaEl(dia)) return false;
+    final veces = vecesSemana;
+    if (veces == null) return dias.contains(dia.weekday);
+    return hechaEl(dia) || vecesEnSemana(dia, antes: true) < veces;
+  }
+
+  /// Veces cumplida en la semana de [dia]; con [antes], sin contar ese día ni
+  /// los siguientes.
+  int vecesEnSemana(DateTime dia, {bool antes = false}) {
+    final lunes = lunesDe(dia);
+    final desde = claveDia(lunes);
+    final hasta = claveDia(
+      antes ? dia : DateTime(lunes.year, lunes.month, lunes.day + 7),
+    );
+    return fechas
+        .where((f) => f.compareTo(desde) >= 0 && f.compareTo(hasta) < 0)
+        .length;
   }
 
   Map<String, dynamic> toJson() => {
@@ -90,6 +148,10 @@ class Mision {
     'creada': creada,
     'hora': hora,
     'icono': icono,
+    'categoria': categoria.name,
+    'obligatoria': obligatoria,
+    'vecesSemana': vecesSemana,
+    'fechas': fechas.toList(),
     'foto': foto == null ? null : base64Encode(foto!),
     'retiradaDesde': retiradaDesde,
   };
@@ -128,5 +190,36 @@ class Evento {
   Map<String, dynamic> toJson() => {
     'fecha': fecha.toIso8601String(),
     'texto': texto,
+  };
+}
+
+/// Hábito que se quiere dejar. Caer cuesta monedas y tiempo de redes.
+class MalHabito {
+  MalHabito({
+    required this.id,
+    required this.nombre,
+    required this.monedas,
+    required this.desde,
+  });
+
+  factory MalHabito.fromJson(Map<String, dynamic> j) => MalHabito(
+    id: j['id'] as String,
+    nombre: j['nombre'] as String,
+    monedas: j['monedas'] as int,
+    desde: j['desde'] as String,
+  );
+
+  final String id;
+  final String nombre;
+  final int monedas;
+
+  /// Día en que se creó o en que se cayó por última vez.
+  String desde;
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'nombre': nombre,
+    'monedas': monedas,
+    'desde': desde,
   };
 }

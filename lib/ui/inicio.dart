@@ -5,22 +5,17 @@ import 'package:material_ui/material_ui.dart';
 import '../atajos.dart';
 import '../juego/modelos.dart';
 import '../juego/partida.dart';
-import '../demo/datos.dart';
 import 'cabecera.dart';
 import 'cosmeticos.dart';
 import 'dialogos.dart';
 import 'editor_mision.dart';
 import 'icono_mision.dart';
 import 'panel_hoy.dart';
-import 'tema.dart';
 
 class Inicio extends StatefulWidget {
-  const Inicio({super.key, required this.partida, this.demo});
+  const Inicio({super.key, required this.partida});
 
   final Partida partida;
-
-  /// Datos de ejemplo para ver el panel nuevo lleno.
-  final Demo? demo;
 
   @override
   State<Inicio> createState() => _InicioState();
@@ -71,7 +66,6 @@ class _InicioState extends State<Inicio> with WidgetsBindingObserver {
             if (p.tiendaCerrada) _Castigo(p),
             Expanded(
               child: switch (_pestana) {
-                0 when widget.demo != null => _panel(widget.demo!),
                 0 => _hoy(),
                 1 => _plan(),
                 2 => PestanaAvatar(
@@ -89,9 +83,8 @@ class _InicioState extends State<Inicio> with WidgetsBindingObserver {
         ),
       ),
       floatingActionButton: switch (_pestana) {
-        // El panel nuevo lleva el botón junto al título, sin tapar tarjetas.
-        0 when widget.demo != null => null,
-        0 || 1 => FloatingActionButton.extended(
+        // Hoy lleva el botón junto al título, sin tapar tarjetas.
+        1 => FloatingActionButton.extended(
           icon: const Icon(Icons.add),
           label: const Text('Misión'),
           onPressed: () => abrirEditorMision(context, p),
@@ -138,16 +131,6 @@ class _InicioState extends State<Inicio> with WidgetsBindingObserver {
         );
 
   Widget _cabecera() {
-    final demo = widget.demo;
-    if (demo != null) {
-      final hechas = demo.tarjetas.where((t) => t.hecha);
-      return Cabecera(
-        p,
-        xpHoy: hechas.fold(0, (s, t) => s + t.xp),
-        hechas: hechas.length,
-        total: demo.tarjetas.length,
-      );
-    }
     final hoy = p.misionesDeHoy;
     final hechas = hoy.where(p.estaHecha);
     return Cabecera(
@@ -158,105 +141,22 @@ class _InicioState extends State<Inicio> with WidgetsBindingObserver {
     );
   }
 
-  Widget _panel(Demo demo) => PanelHoy(
-    tarjetas: demo.tarjetas,
-    bloques: Demo.bloques,
-    actividad: p.diario,
-    alCrear: () async {
-      await abrirEditorMision(context, p);
-      if (mounted) setState(demo.recogerNuevas);
-    },
-    alAlternar: (t) {
-      setState(() => demo.alternar(t));
-      _aviso(
-        t.hecha
-            ? '¡Cumplida! +${t.xp} XP y +${t.monedas} monedas'
-            : 'Misión pendiente otra vez',
-      );
+  Widget _hoy() => PanelHoy(
+    p,
+    alCrear: () => abrirEditorMision(context, p),
+    alAlternar: (m) {
+      if (!p.estaHecha(m)) {
+        p.completar(m);
+        _aviso(
+          '¡Cumplida! +${m.dificultad.xp} XP y +${m.dificultad.monedas} monedas',
+        );
+      } else if (p.desmarcar(m)) {
+        _aviso('Misión pendiente otra vez');
+      } else {
+        _aviso('Ya gastaste esas monedas: no se puede deshacer.');
+      }
     },
   );
-
-  Widget _hoy() {
-    final hoy = p.misionesDeHoy;
-    final hechas = hoy.where(p.estaHecha).length;
-    return _lista([
-      if (hoy.isNotEmpty)
-        Padding(
-          padding: const EdgeInsets.symmetric(vertical: 8),
-          child: Wrap(
-            alignment: WrapAlignment.spaceBetween,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                'Misiones de hoy',
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              Text(
-                hechas == hoy.length
-                    ? '¡Todas cumplidas!'
-                    : '$hechas de ${hoy.length}',
-                style: const TextStyle(color: Tono.tenue),
-              ),
-            ],
-          ),
-        ),
-      for (final m in hoy)
-        Card(
-          child: CheckboxListTile(
-            controlAffinity: ListTileControlAffinity.leading,
-            contentPadding: const EdgeInsets.fromLTRB(8, 4, 12, 4),
-            value: p.estaHecha(m),
-            secondary: IconoMision(emoji: m.icono, foto: m.foto),
-            title: Text(
-              m.titulo,
-              style: p.estaHecha(m)
-                  ? const TextStyle(
-                      decoration: TextDecoration.lineThrough,
-                      color: Tono.tenue,
-                    )
-                  : null,
-            ),
-            subtitle: Padding(
-              padding: const EdgeInsets.only(top: 4),
-              child: Wrap(
-                spacing: 12,
-                runSpacing: 2,
-                children: [
-                  if (m.hora != null)
-                    _Dato(Icons.schedule, Tono.tenue, m.hora!),
-                  _Dato(Icons.star, Tono.xp, '+${m.dificultad.xp} XP'),
-                  _Dato(
-                    Icons.monetization_on,
-                    Tono.oro,
-                    '+${m.dificultad.monedas}',
-                    significado: '${m.dificultad.monedas} monedas',
-                  ),
-                  if (!p.estaHecha(m))
-                    _Dato(
-                      Icons.heart_broken,
-                      Tono.vida,
-                      '-${m.dificultad.dano}',
-                      significado:
-                          'si fallas pierdes ${m.dificultad.dano} de vida',
-                    ),
-                ],
-              ),
-            ),
-            onChanged: (marcar) {
-              if (marcar!) {
-                p.completar(m);
-                _aviso(
-                  '¡Cumplida! +${m.dificultad.xp} XP y '
-                  '+${m.dificultad.monedas} monedas',
-                );
-              } else if (!p.desmarcar(m)) {
-                _aviso('Ya gastaste esas monedas: no se puede deshacer.');
-              }
-            },
-          ),
-        ),
-    ], 'No hay misiones para hoy.\nCrea la primera con el botón de abajo.');
-  }
 
   Widget _plan() => _lista([
     for (final m in p.misionesActivas)
@@ -267,7 +167,8 @@ class _InicioState extends State<Inicio> with WidgetsBindingObserver {
           title: Text(m.titulo),
           subtitle: Text(
             '${m.hora == null ? '' : '${m.hora} · '}'
-            '${m.dificultad.nombre} · ${resumenDias(m.dias)}',
+            '${m.categoria.nombre} · ${resumenFrecuencia(m)}'
+            '${m.obligatoria ? ' · baja vida' : ''}',
           ),
           trailing: IconButton(
             tooltip: 'Retirar misión',
@@ -275,7 +176,11 @@ class _InicioState extends State<Inicio> with WidgetsBindingObserver {
             onPressed: () {
               p.retirarMision(m);
               if (m.retiradaDesde != null) {
-                _aviso('Retirada desde mañana; hoy todavía cuenta.');
+                _aviso(
+                  m.vecesSemana == null
+                      ? 'Retirada desde mañana; hoy todavía cuenta.'
+                      : 'Retirada desde el lunes; esta semana aún cuenta.',
+                );
               }
             },
           ),
@@ -353,28 +258,6 @@ class _InicioState extends State<Inicio> with WidgetsBindingObserver {
   ], 'Aquí quedará la historia de tu partida.');
 }
 
-/// Icono con un dato corto al lado.
-class _Dato extends StatelessWidget {
-  const _Dato(this.icono, this.color, this.texto, {this.significado});
-
-  final IconData icono;
-  final Color color;
-  final String texto;
-
-  /// Lo que lee VoiceOver cuando el icono es el que explica la cifra.
-  final String? significado;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Icon(icono, size: 16, color: color),
-      const SizedBox(width: 4),
-      Text(texto, semanticsLabel: significado),
-    ],
-  );
-}
-
 class _Castigo extends StatelessWidget {
   const _Castigo(this.p);
 
@@ -387,28 +270,46 @@ class _Castigo extends StatelessWidget {
     String dos(int n) => n.toString().padLeft(2, '0');
     return Card(
       color: colores.errorContainer,
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-      child: ListTile(
-        leading: const Icon(Icons.lock),
-        title: Text(
-          p.castigoEnCurso
-              ? 'Sin redes: ${r.inHours}:${dos(r.inMinutes % 60)}:${dos(r.inSeconds % 60)}'
-              : 'Castigo: ${p.minutosPendientes} min sin redes',
-        ),
-        subtitle: const Text(
-          'Sin YouTube, TikTok ni Facebook. La tienda está cerrada hasta que lo cumplas.',
-        ),
-        trailing: p.castigoEnCurso
-            ? (hayAtajos
-                  ? FilledButton(
-                      onPressed: () => activarBloqueo(p.castigoHasta!),
-                      child: const Text('Bloquear'),
-                    )
-                  : null)
-            : FilledButton(
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+        child: Wrap(
+          alignment: WrapAlignment.spaceBetween,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  p.castigoEnCurso
+                      ? '🔒 Sin redes: ${r.inHours}:${dos(r.inMinutes % 60)}:${dos(r.inSeconds % 60)}'
+                      : '🔒 Castigo: ${p.minutosPendientes} min',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  p.castigoEnCurso && p.minutosPendientes > 0
+                      ? 'Luego, ${p.minutosPendientes} min más'
+                      : 'Sin TikTok, YouTube ni\nFacebook. Tienda cerrada.',
+                  style: const TextStyle(fontSize: 13),
+                ),
+              ],
+            ),
+            if (!p.castigoEnCurso)
+              FilledButton(
                 onPressed: p.empezarCastigo,
                 child: const Text('Empezar'),
+              )
+            else if (hayAtajos)
+              FilledButton(
+                onPressed: () => activarBloqueo(p.castigoHasta!),
+                child: const Text('Bloquear'),
               ),
+          ],
+        ),
       ),
     );
   }

@@ -44,6 +44,11 @@ class _EditorMisionState extends State<EditorMision> {
   late Uint8List? _foto = widget.mision?.foto;
   late String? _hora = widget.mision?.hora;
   var _dificultad = Dificultad.media;
+  late var _categoria = widget.mision?.categoria ?? Categoria.general;
+  var _obligatoria = false;
+
+  /// null = días fijos.
+  int? _veces;
   final _dias = {1, 2, 3, 4, 5, 6, 7};
 
   bool get _esNueva => widget.mision == null;
@@ -114,11 +119,15 @@ class _EditorMisionState extends State<EditorMision> {
         hora: _hora,
         icono: _emoji,
         foto: _foto,
+        categoria: _categoria,
+        obligatoria: _obligatoria,
+        vecesSemana: _veces,
       );
     } else {
       widget.partida.editarMision(
         mision,
         titulo: titulo,
+        categoria: _categoria,
         hora: _hora,
         icono: _emoji,
         foto: _foto,
@@ -163,6 +172,19 @@ class _EditorMisionState extends State<EditorMision> {
                 onChanged: (_) => setState(() {}),
               ),
             ),
+          ],
+        ),
+        _seccion('Sección'),
+        Wrap(
+          spacing: 6,
+          children: [
+            for (final c in Categoria.values)
+              ChoiceChip(
+                showCheckmark: false,
+                label: Text('${c.emoji} ${c.nombre}'),
+                selected: _categoria == c,
+                onSelected: (_) => setState(() => _categoria = c),
+              ),
           ],
         ),
         _seccion('Icono'),
@@ -234,25 +256,62 @@ class _EditorMisionState extends State<EditorMision> {
                 ),
             ],
           ),
-          _seccion('Días'),
-          Wrap(
-            spacing: 6,
-            children: [
-              for (var d = 1; d <= 7; d++)
-                FilterChip(
-                  label: Text(diasCortos[d - 1]),
-                  selected: _dias.contains(d),
-                  onSelected: (si) =>
-                      setState(() => si ? _dias.add(d) : _dias.remove(d)),
-                ),
-            ],
+          const SizedBox(height: 12),
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: const Text('Baja vida si no la cumplo'),
+            subtitle: Text(
+              _obligatoria
+                  ? 'Fallarla quita ${_dificultad.dano} de vida y trae castigo.'
+                  : 'Fallarla solo te deja sin el premio.',
+            ),
+            value: _obligatoria,
+            onChanged: (si) => setState(() => _obligatoria = si),
           ),
+          _seccion('Frecuencia'),
+          SegmentedButton<bool>(
+            showSelectedIcon: false,
+            segments: const [
+              ButtonSegment(value: false, label: Text('Días fijos')),
+              ButtonSegment(value: true, label: Text('Veces por semana')),
+            ],
+            selected: {_veces != null},
+            onSelectionChanged: (s) =>
+                setState(() => _veces = s.first ? 3 : null),
+          ),
+          const SizedBox(height: 8),
+          if (_veces != null)
+            Wrap(
+              spacing: 6,
+              children: [
+                for (var n = 1; n <= 7; n++)
+                  ChoiceChip(
+                    showCheckmark: false,
+                    label: Text('$n'),
+                    selected: _veces == n,
+                    onSelected: (_) => setState(() => _veces = n),
+                  ),
+              ],
+            )
+          else
+            Wrap(
+              spacing: 6,
+              children: [
+                for (var d = 1; d <= 7; d++)
+                  FilterChip(
+                    label: Text(diasCortos[d - 1]),
+                    selected: _dias.contains(d),
+                    onSelected: (si) =>
+                        setState(() => si ? _dias.add(d) : _dias.remove(d)),
+                  ),
+              ],
+            ),
         ] else
           const Padding(
             padding: EdgeInsets.only(top: 24),
             child: Text(
-              'La dificultad y los días no se cambian, para no esquivar '
-              'castigos. Si necesitas otros, retira la misión y crea una nueva.',
+              'La dificultad, la frecuencia y si baja vida no se cambian, para '
+              'no esquivar castigos. Si necesitas otros, retira la misión y crea una nueva.',
             ),
           ),
       ],

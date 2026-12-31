@@ -13,11 +13,14 @@ servidor ni cuentas: la partida se guarda en el propio celular (iPhone).
 
 - Pasar del nivel n al siguiente cuesta 100·n XP.
 - Día perfecto: +10 monedas, +10 de vida y sube la racha.
-- Día con algún fallo: racha a 0 y 2 h de castigo sin YouTube, TikTok ni Facebook (máximo 4 h acumuladas).
+- Misión obligatoria fallada: pierdes vida, racha a 0 y 2 h de castigo sin YouTube, TikTok ni Facebook (máximo 4 h acumuladas).
+- Misión opcional fallada: solo pierdes su premio y el día perfecto.
+- Misión semanal (por ejemplo, 3 veces): sale cada día hasta cumplirla. Si es obligatoria, el domingo cobra cada vez que faltó; la primera semana a medias no cuenta.
+- Mal hábito: al caer pierdes monedas y sumas 1 h de castigo.
 - Las monedas sirven para premios de la vida real y para ropa del avatar.
 - Con castigo pendiente o en curso, la tienda está cerrada.
 - Vida a 0: pierdes la mitad de las monedas y revives con 100.
-- Retirar una misión antigua cuenta desde mañana.
+- Retirar una misión antigua cuenta desde mañana (o desde el lunes, si es semanal).
 
 Los números están en `lib/juego/modelos.dart` y `lib/juego/partida.dart`.
 
@@ -27,12 +30,6 @@ Los números están en `lib/juego/modelos.dart` y `lib/juego/partida.dart`.
 - `lib/juego/avatar.dart`: personaje de píxeles y catálogo de cosméticos (dibujos propios).
 - `lib/ui/`: pantallas. Cada misión lleva un emoji o una foto pequeña.
 - `lib/main.dart`: arranque y guardado.
-
-## Vista previa del diseño
-
-`/misiones/?demo` abre el panel nuevo con datos inventados (`lib/demo/`). No
-lee ni guarda la partida real. Categorías, racha por misión, hábitos y
-objetivos aún son solo diseño.
 
 ## Comandos
 

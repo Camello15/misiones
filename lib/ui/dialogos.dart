@@ -3,16 +3,42 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../juego/modelos.dart';
 import '../juego/partida.dart';
 
 const diasCortos = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
 
-String resumenDias(Set<int> dias) => dias.length == 7
-    ? 'Todos los días'
-    : (dias.toList()..sort()).map((d) => diasCortos[d - 1]).join(', ');
+/// Cuándo toca una misión, en pocas palabras.
+String resumenFrecuencia(Mision m) {
+  if (m.vecesSemana case final veces?) {
+    return veces == 1 ? '1 vez por semana' : '$veces veces por semana';
+  }
+  if (m.dias.length == 7) return 'Todos los días';
+  return (m.dias.toList()..sort()).map((d) => diasCortos[d - 1]).join(', ');
+}
 
 Future<void> mostrarNuevoPremio(BuildContext context, Partida partida) =>
-    showDialog(context: context, builder: (_) => _NuevoPremio(partida));
+    showDialog(
+      context: context,
+      builder: (_) => _NombreYMonedas(
+        titulo: 'Nuevo premio',
+        nombre: 'Gusto',
+        monedas: 'Precio en monedas',
+        alCrear: partida.crearPremio,
+      ),
+    );
+
+Future<void> mostrarNuevoMalHabito(BuildContext context, Partida partida) =>
+    showDialog(
+      context: context,
+      builder: (_) => _NombreYMonedas(
+        titulo: 'Nuevo mal hábito',
+        nombre: '¿Qué quieres dejar?',
+        monedas: 'Monedas que pierdes si caes',
+        inicial: 20,
+        alCrear: partida.crearMalHabito,
+      ),
+    );
 
 Future<void> mostrarCopia(BuildContext context, Partida partida) =>
     showDialog(context: context, builder: (_) => _Copia(partida));
@@ -106,18 +132,29 @@ class _CopiaState extends State<_Copia> {
   );
 }
 
-class _NuevoPremio extends StatefulWidget {
-  const _NuevoPremio(this.partida);
+/// Formulario de un nombre y una cantidad de monedas.
+class _NombreYMonedas extends StatefulWidget {
+  const _NombreYMonedas({
+    required this.titulo,
+    required this.nombre,
+    required this.monedas,
+    required this.alCrear,
+    this.inicial,
+  });
 
-  final Partida partida;
+  final String titulo;
+  final String nombre;
+  final String monedas;
+  final int? inicial;
+  final void Function(String nombre, int monedas) alCrear;
 
   @override
-  State<_NuevoPremio> createState() => _NuevoPremioState();
+  State<_NombreYMonedas> createState() => _NombreYMonedasState();
 }
 
-class _NuevoPremioState extends State<_NuevoPremio> {
+class _NombreYMonedasState extends State<_NombreYMonedas> {
   final _nombre = TextEditingController();
-  final _precio = TextEditingController();
+  late final _precio = TextEditingController(text: widget.inicial?.toString());
 
   @override
   void dispose() {
@@ -130,7 +167,7 @@ class _NuevoPremioState extends State<_NuevoPremio> {
   Widget build(BuildContext context) {
     final precio = int.tryParse(_precio.text) ?? 0;
     return AlertDialog(
-      title: const Text('Nuevo premio'),
+      title: Text(widget.titulo),
       content: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -138,13 +175,13 @@ class _NuevoPremioState extends State<_NuevoPremio> {
             controller: _nombre,
             autofocus: true,
             textCapitalization: TextCapitalization.sentences,
-            decoration: const InputDecoration(labelText: 'Gusto'),
+            decoration: InputDecoration(labelText: widget.nombre),
             onChanged: (_) => setState(() {}),
           ),
           TextField(
             controller: _precio,
             keyboardType: TextInputType.number,
-            decoration: const InputDecoration(labelText: 'Precio en monedas'),
+            decoration: InputDecoration(labelText: widget.monedas),
             onChanged: (_) => setState(() {}),
           ),
         ],
@@ -158,7 +195,7 @@ class _NuevoPremioState extends State<_NuevoPremio> {
           onPressed: _nombre.text.trim().isEmpty || precio <= 0
               ? null
               : () {
-                  widget.partida.crearPremio(_nombre.text.trim(), precio);
+                  widget.alCrear(_nombre.text.trim(), precio);
                   Navigator.pop(context);
                 },
           child: const Text('Crear'),

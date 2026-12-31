@@ -19,6 +19,7 @@ class Partida extends ChangeNotifier {
   static const curacionDiaPerfecto = 10;
   static const monedasDiaPerfecto = 10;
   static const minutosCastigo = 120;
+  static const minutosMalHabito = 60;
   static const maxMinutosCastigo = 240;
 
   /// Si no se abre la app en mucho tiempo, solo se cobran los últimos días.
@@ -29,7 +30,7 @@ class Partida extends ChangeNotifier {
   final List<Mision> misiones = [];
   final List<Premio> premios = [];
   final List<Evento> diario = [];
-  final Set<String> _hechasHoy = {};
+  final List<MalHabito> malosHabitos = [];
   final Set<String> _cosmeticos = {...cosmeticosIniciales};
   Aspecto aspecto = Aspecto();
 
@@ -76,7 +77,34 @@ class Partida extends ChangeNotifier {
       lista.toList()
         ..sort((a, b) => (a.hora ?? '99:99').compareTo(b.hora ?? '99:99'));
 
-  bool estaHecha(Mision m) => _hechasHoy.contains(m.id);
+  bool estaHecha(Mision m) => m.fechas.contains(_diaActual);
+
+  int vecesEstaSemana(Mision m) => m.vecesEnSemana(DateTime.parse(_diaActual));
+
+  /// Veces seguidas que se cumplió: días que tocaba, o semanas completas si es
+  /// semanal. Lo que aún está a tiempo hoy no rompe la racha.
+  int rachaDe(Mision m) {
+    final hoy = DateTime.parse(_diaActual);
+    var racha = 0;
+    if (m.vecesSemana case final veces?) {
+      var lunes = lunesDe(hoy);
+      if (m.vecesEnSemana(lunes) >= veces) racha++;
+      while (true) {
+        lunes = DateTime(lunes.year, lunes.month, lunes.day - 7);
+        if (m.vecesEnSemana(lunes) < veces) return racha;
+        racha++;
+      }
+    }
+    for (var dia = hoy; m.activaEl(dia);) {
+      if (m.hechaEl(dia)) {
+        racha++;
+      } else if (m.tocaEl(dia) && dia != hoy) {
+        break;
+      }
+      dia = DateTime(dia.year, dia.month, dia.day - 1);
+    }
+    return racha;
+  }
 
   void crearMision(
     String titulo,
@@ -85,6 +113,9 @@ class Partida extends ChangeNotifier {
     String? hora,
     String? icono,
     Uint8List? foto,
+    Categoria categoria = Categoria.general,
+    bool obligatoria = false,
+    int? vecesSemana,
   }) {
     cerrarDiasPasados();
     misiones.add(
@@ -97,6 +128,9 @@ class Partida extends ChangeNotifier {
         hora: hora,
         icono: icono,
         foto: foto,
+        categoria: categoria,
+        obligatoria: obligatoria,
+        vecesSemana: vecesSemana,
       ),
     );
     notifyListeners();
@@ -106,12 +140,14 @@ class Partida extends ChangeNotifier {
   void editarMision(
     Mision m, {
     required String titulo,
+    required Categoria categoria,
     String? hora,
     String? icono,
     Uint8List? foto,
   }) {
     m
       ..titulo = titulo
+      ..categoria = categoria
       ..hora = hora
       ..icono = icono
       ..foto = foto;
@@ -120,7 +156,7 @@ class Partida extends ChangeNotifier {
 
   void completar(Mision m) {
     cerrarDiasPasados();
-    if (!m.tocaEl(_reloj()) || !_hechasHoy.add(m.id)) return;
+    if (!m.tocaEl(_reloj()) || !m.fechas.add(_diaActual)) return;
     final antes = nivel;
     xpTotal += m.dificultad.xp;
     monedas += m.dificultad.monedas;
@@ -136,9 +172,9 @@ class Partida extends ChangeNotifier {
   /// porque las monedas ganadas ya se gastaron.
   bool desmarcar(Mision m) {
     cerrarDiasPasados();
-    if (!_hechasHoy.contains(m.id)) return true;
+    if (!estaHecha(m)) return true;
     if (monedas < m.dificultad.monedas) return false;
-    _hechasHoy.remove(m.id);
+    m.fechas.remove(_diaActual);
     xpTotal -= m.dificultad.xp;
     monedas -= m.dificultad.monedas;
     _anotar('Desmarcaste "${m.titulo}"');
@@ -147,14 +183,20 @@ class Partida extends ChangeNotifier {
   }
 
   /// Una misión creada hoy y sin cumplir se borra al instante. Las demás
-  /// cuentan hasta el final del día, para que borrar no evite el castigo.
+  /// cuentan hasta el final del día (o de la semana, si son semanales), para
+  /// que borrar no evite el castigo.
   void retirarMision(Mision m) {
     cerrarDiasPasados();
     final hoy = _reloj();
     if (m.creada == claveDia(hoy) && !estaHecha(m)) {
       misiones.remove(m);
     } else {
-      m.retiradaDesde = claveDia(diaSiguiente(hoy));
+      final lunes = lunesDe(hoy);
+      m.retiradaDesde = claveDia(
+        m.vecesSemana == null
+            ? diaSiguiente(hoy)
+            : DateTime(lunes.year, lunes.month, lunes.day + 7),
+      );
     }
     notifyListeners();
   }
@@ -242,7 +284,50 @@ class Partida extends ChangeNotifier {
     notifyListeners();
   }
 
+  // --- Malos hábitos ---
+
+  void crearMalHabito(String nombre, int monedas) {
+    malosHabitos.add(
+      MalHabito(
+        id: _nuevoId(),
+        nombre: nombre,
+        monedas: monedas,
+        desde: claveDia(_reloj()),
+      ),
+    );
+    notifyListeners();
+  }
+
+  void quitarMalHabito(MalHabito h) {
+    malosHabitos.remove(h);
+    notifyListeners();
+  }
+
+  int diasSinCaer(MalHabito h) {
+    // En UTC para que un cambio de hora no reste un día.
+    DateTime utc(String clave) => DateTime.parse('${clave}T00:00:00Z');
+    return utc(claveDia(_reloj())).difference(utc(h.desde)).inDays;
+  }
+
+  /// Caer cuesta monedas (sin quedar en negativo) y suma tiempo de castigo.
+  void caerEn(MalHabito h) {
+    cerrarDiasPasados();
+    final perdidas = min(monedas, h.monedas);
+    monedas -= perdidas;
+    _sumarCastigo(minutosMalHabito);
+    h.desde = claveDia(_reloj());
+    _anotar(
+      'Caíste en "${h.nombre}": -$perdidas monedas y '
+      '$minutosMalHabito min sin redes',
+    );
+    notifyListeners();
+  }
+
   // --- Castigo ---
+
+  void _sumarCastigo(int minutos) {
+    minutosPendientes = min(maxMinutosCastigo, minutosPendientes + minutos);
+  }
 
   bool get castigoEnCurso => castigoHasta?.isAfter(_reloj()) ?? false;
 
@@ -273,8 +358,10 @@ class Partida extends ChangeNotifier {
     );
     var dia = DateTime.parse(_diaActual);
     while (claveDia(dia).compareTo(hoy) < 0) {
-      if (claveDia(dia).compareTo(limite) >= 0) _cerrarDia(dia);
-      _hechasHoy.clear();
+      if (claveDia(dia).compareTo(limite) >= 0) {
+        _cerrarDia(dia);
+        if (dia.weekday == DateTime.sunday) _cerrarSemana(dia);
+      }
       dia = diaSiguiente(dia);
     }
     misiones.removeWhere(
@@ -284,12 +371,21 @@ class Partida extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Las misiones semanales no cuentan aquí: se revisan el domingo.
   void _cerrarDia(DateTime dia) {
-    final tocaban = misiones.where((m) => m.tocaEl(dia)).toList();
+    final tocaban = misiones
+        .where((m) => m.vecesSemana == null && m.tocaEl(dia))
+        .toList();
     if (tocaban.isEmpty) return; // Día libre: ni premio ni castigo.
-    final falladas = tocaban.where((m) => !_hechasHoy.contains(m.id)).toList();
+    final falladas = tocaban.where((m) => !m.hechaEl(dia)).toList();
+    final graves = falladas.where((m) => m.obligatoria).toList();
 
-    if (falladas.isEmpty) {
+    if (graves.isNotEmpty) {
+      _penalizar(
+        '${claveDia(dia)}: fallaste ${_nombres(graves)}',
+        graves.fold(0, (s, m) => s + m.dificultad.dano),
+      );
+    } else if (falladas.isEmpty) {
       racha++;
       vida = min(vidaMaxima, vida + curacionDiaPerfecto);
       monedas += monedasDiaPerfecto;
@@ -297,20 +393,41 @@ class Partida extends ChangeNotifier {
         '${claveDia(dia)}: día perfecto. +$monedasDiaPerfecto monedas, '
         'racha de $racha',
       );
-      return;
+    } else if (falladas.length < tocaban.length) {
+      racha++;
+      _anotar('${claveDia(dia)}: cumpliste lo obligatorio, racha de $racha');
+    } else {
+      racha = 0;
+      _anotar('${claveDia(dia)}: no hiciste ninguna misión, adiós racha');
     }
+  }
 
-    final dano = falladas.fold(0, (s, m) => s + m.dificultad.dano);
+  /// Revisa las obligatorias semanales. La primera semana, si empezó a medias,
+  /// no castiga.
+  void _cerrarSemana(DateTime domingo) {
+    final lunes = claveDia(lunesDe(domingo));
+    for (final m in misiones) {
+      final veces = m.vecesSemana;
+      if (veces == null || !m.obligatoria || !m.activaEl(domingo)) continue;
+      if (m.creada.compareTo(lunes) > 0) continue;
+      final hechas = m.vecesEnSemana(domingo);
+      if (hechas < veces) {
+        _penalizar(
+          'Semana: "${m.titulo}" $hechas de $veces',
+          m.dificultad.dano * (veces - hechas),
+        );
+      }
+    }
+  }
+
+  static String _nombres(List<Mision> ms) =>
+      ms.map((m) => '"${m.titulo}"').join(', ');
+
+  void _penalizar(String motivo, int dano) {
     racha = 0;
     vida -= dano;
-    minutosPendientes = min(
-      maxMinutosCastigo,
-      minutosPendientes + minutosCastigo,
-    );
-    _anotar(
-      '${claveDia(dia)}: fallaste ${falladas.map((m) => '"${m.titulo}"').join(', ')}. '
-      '-$dano de vida y castigo sin redes',
-    );
+    _sumarCastigo(minutosCastigo);
+    _anotar('$motivo. -$dano de vida y castigo sin redes');
     if (vida <= 0) {
       final perdidas = monedas - monedas ~/ 2;
       monedas -= perdidas;
@@ -330,9 +447,9 @@ class Partida extends ChangeNotifier {
     'racha': racha,
     'minutosPendientes': minutosPendientes,
     'castigoHasta': castigoHasta?.toIso8601String(),
-    'hechasHoy': _hechasHoy.toList(),
     'cosmeticos': _cosmeticos.toList(),
     'aspecto': aspecto.toJson(),
+    'malosHabitos': [for (final h in malosHabitos) h.toJson()],
     'misiones': [for (final m in misiones) m.toJson()],
     'premios': [for (final p in premios) p.toJson()],
     'diario': [for (final e in diario) e.toJson()],
@@ -351,8 +468,15 @@ class Partida extends ChangeNotifier {
     final minutos = j['minutosPendientes'] as int;
     final hasta = j['castigoHasta'] as String?;
     final fin = hasta == null ? null : DateTime.parse(hasta);
-    final hechas = (j['hechasHoy'] as List).cast<String>().toList();
     final ms = lista('misiones').map(Mision.fromJson).toList();
+    // Partidas antiguas: lo hecho hoy se guardaba aparte.
+    final hechas = (j['hechasHoy'] as List?) ?? const [];
+    for (final m in ms) {
+      if (hechas.contains(m.id)) m.fechas.add(dia);
+    }
+    final malos = j['malosHabitos'] == null
+        ? <MalHabito>[]
+        : lista('malosHabitos').map(MalHabito.fromJson).toList();
     final ps = lista('premios').map(Premio.fromJson).toList();
     // Las partidas guardadas antes de existir el avatar no traen estos datos.
     final ropa = (j['cosmeticos'] as List?)?.cast<String>().toSet() ?? {};
@@ -368,9 +492,9 @@ class Partida extends ChangeNotifier {
     racha = seguidos;
     minutosPendientes = minutos;
     castigoHasta = fin;
-    _hechasHoy
+    malosHabitos
       ..clear()
-      ..addAll(hechas);
+      ..addAll(malos);
     misiones
       ..clear()
       ..addAll(ms);

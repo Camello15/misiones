@@ -1,56 +1,17 @@
-import 'dart:typed_data';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../juego/modelos.dart';
+import '../juego/partida.dart';
 import 'icono_mision.dart';
 import 'tema.dart';
+import 'vida_rpg.dart';
 
-enum Categoria {
-  gym('Gym', '💪', Color(0xFFFF9F6B)),
-  comida('Comida', '🍎', Color(0xFF6FDC9A)),
-  general('General', '⚡', Color(0xFF7CC7FF));
-
-  const Categoria(this.nombre, this.emoji, this.color);
-
-  final String nombre;
-  final String emoji;
-  final Color color;
-}
-
-/// Lo que se ve de una misión en el panel.
-class TarjetaMision {
-  TarjetaMision(
-    this.titulo,
-    this.icono,
-    this.categoria, {
-    this.xp = 50,
-    this.monedas = 10,
-    this.racha = 0,
-    this.hecha = false,
-    this.foto,
-  });
-
-  final String titulo;
-  final String icono;
-  final Categoria categoria;
-  final int xp;
-  final int monedas;
-  final int racha;
-  final Uint8List? foto;
-  bool hecha;
-}
-
-/// Acceso rápido "Life RPG" con el contenido que abre.
-class Bloque {
-  const Bloque(this.nombre, this.lema, this.emoji, this.color, this.lineas);
-
-  final String nombre;
-  final String lema;
-  final String emoji;
-  final int color;
-  final List<String> lineas;
-}
+Color colorDe(Categoria c) => switch (c) {
+  Categoria.gym => const Color(0xFFFF9F6B),
+  Categoria.comida => const Color(0xFF6FDC9A),
+  Categoria.casa => const Color(0xFFFF9CC6),
+  Categoria.general => const Color(0xFF7CC7FF),
+};
 
 /// Etiqueta pequeña de color.
 class Insignia extends StatelessWidget {
@@ -93,20 +54,16 @@ class Insignia extends StatelessWidget {
 
 /// Pestaña Hoy: categorías, misiones, accesos rápidos y actividad.
 class PanelHoy extends StatefulWidget {
-  const PanelHoy({
+  const PanelHoy(
+    this.p, {
     super.key,
-    required this.tarjetas,
-    required this.bloques,
-    required this.actividad,
     required this.alAlternar,
     required this.alCrear,
   });
 
+  final Partida p;
   final VoidCallback alCrear;
-  final List<TarjetaMision> tarjetas;
-  final List<Bloque> bloques;
-  final List<Evento> actividad;
-  final void Function(TarjetaMision) alAlternar;
+  final void Function(Mision) alAlternar;
 
   @override
   State<PanelHoy> createState() => _PanelHoyState();
@@ -116,15 +73,15 @@ class _PanelHoyState extends State<PanelHoy> {
   Categoria? _categoria;
   bool _hechas = false;
 
-  List<TarjetaMision> get _deCategoria => widget.tarjetas
-      .where((t) => _categoria == null || t.categoria == _categoria)
-      .toList();
+  Partida get p => widget.p;
 
   @override
   Widget build(BuildContext context) {
-    final lista = _deCategoria;
-    final visibles = lista.where((t) => t.hecha == _hechas).toList();
-    final pendientes = lista.where((t) => !t.hecha).length;
+    final lista = p.misionesDeHoy
+        .where((m) => _categoria == null || m.categoria == _categoria)
+        .toList();
+    final visibles = lista.where((m) => p.estaHecha(m) == _hechas).toList();
+    final pendientes = lista.where((m) => !p.estaHecha(m)).length;
     final titulos = Theme.of(context).textTheme.titleLarge;
     return ListView(
       padding: const EdgeInsets.only(top: 4, bottom: 24),
@@ -197,8 +154,8 @@ class _PanelHoyState extends State<PanelHoy> {
                   child: KeyedSubtree(
                     key: ValueKey((_categoria, _hechas)),
                     child: visibles.isEmpty
-                        ? _Vacio(hechas: _hechas)
-                        : _Cuadricula(visibles, widget.alAlternar),
+                        ? _Vacio(hechas: _hechas, hayMisiones: lista.isNotEmpty)
+                        : _Cuadricula(p, visibles, widget.alAlternar),
                   ),
                 ),
               ),
@@ -210,15 +167,34 @@ class _PanelHoyState extends State<PanelHoy> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 10,
                   children: [
-                    for (final b in widget.bloques)
-                      Expanded(child: _TarjetaBloque(b)),
+                    _TarjetaBloque(
+                      'Buenos hábitos',
+                      'Growth',
+                      '🌱',
+                      const Color(0xFF5BD18B),
+                      () => abrirBuenosHabitos(context, p),
+                    ),
+                    _TarjetaBloque(
+                      'Malos hábitos',
+                      'Fight',
+                      '⚔️',
+                      Tono.vida,
+                      () => abrirMalosHabitos(context, p),
+                    ),
+                    _TarjetaBloque(
+                      'Objetivos',
+                      'Goals',
+                      '🎯',
+                      Tono.oro,
+                      () => abrirObjetivos(context, p),
+                    ),
                   ],
                 ),
               ),
               const SizedBox(height: 24),
               Text('Actividad reciente', style: titulos),
               const SizedBox(height: 8),
-              _Actividad(widget.actividad.take(5).toList()),
+              _Actividad(p.diario.take(5).toList()),
             ],
           ),
         ),
@@ -327,9 +303,10 @@ class _Vista extends StatelessWidget {
 }
 
 class _Vacio extends StatelessWidget {
-  const _Vacio({required this.hechas});
+  const _Vacio({required this.hechas, required this.hayMisiones});
 
   final bool hechas;
+  final bool hayMisiones;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -340,7 +317,9 @@ class _Vacio extends StatelessWidget {
       border: Border.all(color: Tono.borde),
     ),
     child: Text(
-      hechas
+      !hayMisiones
+          ? 'Hoy no hay misiones aquí.\nCrea una con el botón + Misión.'
+          : hechas
           ? 'Aún no completas ninguna aquí.\n¡La primera es la que más cuesta!'
           : '🎉 ¡Todo listo por aquí!',
       textAlign: TextAlign.center,
@@ -351,10 +330,11 @@ class _Vacio extends StatelessWidget {
 
 /// Dos columnas en iPhone; una si la letra del sistema es muy grande.
 class _Cuadricula extends StatelessWidget {
-  const _Cuadricula(this.tarjetas, this.alAlternar);
+  const _Cuadricula(this.p, this.tarjetas, this.alAlternar);
 
-  final List<TarjetaMision> tarjetas;
-  final void Function(TarjetaMision) alAlternar;
+  final Partida p;
+  final List<Mision> tarjetas;
+  final void Function(Mision) alAlternar;
 
   @override
   Widget build(BuildContext context) {
@@ -371,7 +351,11 @@ class _Cuadricula extends StatelessWidget {
                 for (var c = i; c < i + columnas; c++)
                   Expanded(
                     child: c < tarjetas.length
-                        ? _Tarjeta(tarjetas[c], () => alAlternar(tarjetas[c]))
+                        ? _Tarjeta(
+                            p,
+                            tarjetas[c],
+                            () => alAlternar(tarjetas[c]),
+                          )
                         : const SizedBox(),
                   ),
               ],
@@ -383,139 +367,128 @@ class _Cuadricula extends StatelessWidget {
 }
 
 class _Tarjeta extends StatelessWidget {
-  const _Tarjeta(this.t, this.alAlternar);
+  const _Tarjeta(this.p, this.t, this.alAlternar);
 
-  final TarjetaMision t;
+  final Partida p;
+  final Mision t;
   final VoidCallback alAlternar;
 
   @override
-  Widget build(BuildContext context) => Card(
-    margin: EdgeInsets.zero,
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              IconoMision(emoji: t.icono, foto: t.foto, tamano: 36),
-              Insignia(t.categoria.nombre, t.categoria.color),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Text(
-            t.titulo,
-            style: TextStyle(
-              fontSize: 15,
-              height: 1.25,
-              fontWeight: FontWeight.w600,
-              color: t.hecha ? Tono.tenue : Tono.texto,
-              decoration: t.hecha ? TextDecoration.lineThrough : null,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            children: [
-              Insignia('+${t.xp} XP', Tono.xp),
-              Insignia('+${t.monedas} monedas', Tono.oro),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(switch (t.racha) {
-            0 => 'Empieza tu racha',
-            1 => '1 día de racha 🏆',
-            final n => '$n días de racha 🏆',
-          }, style: const TextStyle(fontSize: 12, color: Tono.tenue)),
-          const Spacer(),
-          const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: t.hecha
-                ? OutlinedButton(
-                    onPressed: alAlternar,
-                    child: const Text('Deshacer'),
-                  )
-                : FilledButton.icon(
-                    onPressed: alAlternar,
-                    icon: const Icon(Icons.check, size: 18),
-                    label: const Text('Listo'),
-                  ),
-          ),
-        ],
-      ),
-    ),
-  );
-}
-
-class _TarjetaBloque extends StatelessWidget {
-  const _TarjetaBloque(this.b);
-
-  final Bloque b;
-
-  void _abrir(BuildContext context) => showModalBottomSheet<void>(
-    context: context,
-    showDragHandle: true,
-    isScrollControlled: true,
-    builder: (hoja) => SafeArea(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+  Widget build(BuildContext context) {
+    final hecha = p.estaHecha(t);
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
         child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                IconoMision(emoji: t.icono, foto: t.foto, tamano: 36),
+                Insignia(t.categoria.nombre, colorDe(t.categoria)),
+              ],
+            ),
+            const SizedBox(height: 10),
             Text(
-              '${b.emoji} ${b.nombre}',
-              style: Theme.of(hoja).textTheme.titleLarge,
+              t.titulo,
+              style: TextStyle(
+                fontSize: 15,
+                height: 1.25,
+                fontWeight: FontWeight.w600,
+                color: hecha ? Tono.tenue : Tono.texto,
+                decoration: hecha ? TextDecoration.lineThrough : null,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                Insignia('+${t.dificultad.xp} XP', Tono.xp),
+                Insignia('+${t.dificultad.monedas} monedas', Tono.oro),
+                if (t.obligatoria && !hecha)
+                  Insignia('-${t.dificultad.dano} HP si fallas', Tono.vida),
+                if (t.hora != null)
+                  Insignia(t.hora!, Tono.tenue, icono: Icons.schedule),
+              ],
             ),
             const SizedBox(height: 8),
-            for (final l in b.lineas)
-              Card(
-                color: Tono.fondo,
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Text(l),
-                ),
-              ),
+            Text(
+              t.vecesSemana == null
+                  ? textoRacha(t, p.rachaDe(t))
+                  : '${p.vecesEstaSemana(t)} de ${t.vecesSemana} esta semana\n'
+                        '${textoRacha(t, p.rachaDe(t))}',
+              style: const TextStyle(fontSize: 12, color: Tono.tenue),
+            ),
+            const Spacer(),
+            const SizedBox(height: 12),
+            SizedBox(
+              width: double.infinity,
+              child: hecha
+                  ? OutlinedButton(
+                      onPressed: alAlternar,
+                      child: const Text('Deshacer'),
+                    )
+                  : FilledButton.icon(
+                      onPressed: alAlternar,
+                      icon: const Icon(Icons.check, size: 18),
+                      label: const Text('Listo'),
+                    ),
+            ),
           ],
         ),
       ),
-    ),
+    );
+  }
+}
+
+class _TarjetaBloque extends StatelessWidget {
+  const _TarjetaBloque(
+    this.nombre,
+    this.lema,
+    this.emoji,
+    this.color,
+    this.alTocar,
   );
 
+  final String nombre;
+  final String lema;
+  final String emoji;
+  final Color color;
+  final VoidCallback alTocar;
+
   @override
-  Widget build(BuildContext context) => Semantics(
-    button: true,
-    child: Card(
-      margin: EdgeInsets.zero,
-      child: InkWell(
-        onTap: () => _abrir(context),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 112),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Text(b.emoji, style: const TextStyle(fontSize: 26)),
-                const SizedBox(height: 6),
-                Text(
-                  b.nombre,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    height: 1.2,
-                    fontWeight: FontWeight.w600,
+  Widget build(BuildContext context) => Expanded(
+    child: Semantics(
+      button: true,
+      child: Card(
+        margin: EdgeInsets.zero,
+        child: InkWell(
+          onTap: alTocar,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 112),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Text(emoji, style: const TextStyle(fontSize: 26)),
+                  const SizedBox(height: 6),
+                  Text(
+                    nombre,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      height: 1.2,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  b.lema,
-                  style: TextStyle(fontSize: 12, color: Color(b.color)),
-                ),
-              ],
+                  const SizedBox(height: 2),
+                  Text(lema, style: TextStyle(fontSize: 12, color: color)),
+                ],
+              ),
             ),
           ),
         ),
@@ -545,6 +518,14 @@ class _Actividad extends StatelessWidget {
     margin: EdgeInsets.zero,
     child: Column(
       children: [
+        if (eventos.isEmpty)
+          const Padding(
+            padding: EdgeInsets.all(20),
+            child: Text(
+              'Aquí verás lo que vayas ganando y perdiendo.',
+              style: TextStyle(color: Tono.tenue),
+            ),
+          ),
         for (final (i, e) in eventos.indexed) ...[
           if (i > 0) const Divider(height: 1, color: Tono.borde),
           Padding(
