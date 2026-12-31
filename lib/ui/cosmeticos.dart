@@ -41,8 +41,11 @@ class _Cuadricula extends StatelessWidget {
         child: Card(
           margin: EdgeInsets.zero,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(6),
-            side: BorderSide(color: si ? Tono.oro : Tono.borde, width: 2),
+            borderRadius: BorderRadius.circular(12),
+            side: BorderSide(
+              color: si ? Tono.oro : Tono.borde,
+              width: si ? 2 : 1,
+            ),
           ),
           child: InkWell(
             onTap: () => alTocar(c),
@@ -206,13 +209,13 @@ class _Colores extends StatelessWidget {
           label: '$nombre, color ${i + 1}',
           child: InkWell(
             onTap: () => alElegir(i),
-            borderRadius: BorderRadius.circular(6),
+            borderRadius: BorderRadius.circular(12),
             child: Container(
               width: 48,
               height: 48,
               decoration: BoxDecoration(
                 color: Color(color),
-                borderRadius: BorderRadius.circular(6),
+                borderRadius: BorderRadius.circular(12),
                 border: Border.all(
                   color: i == elegido ? Tono.oro : Tono.borde,
                   width: i == elegido ? 4 : 2,

@@ -28,6 +28,12 @@ Los números están en `lib/juego/modelos.dart` y `lib/juego/partida.dart`.
 - `lib/ui/`: pantallas. Cada misión lleva un emoji o una foto pequeña.
 - `lib/main.dart`: arranque y guardado.
 
+## Vista previa del diseño
+
+`/misiones/?demo` abre el panel nuevo con datos inventados (`lib/demo/`). No
+lee ni guarda la partida real. Categorías, racha por misión, hábitos y
+objetivos aún son solo diseño.
+
 ## Comandos
 
     flutter test

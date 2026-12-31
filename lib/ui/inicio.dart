@@ -5,17 +5,22 @@ import 'package:material_ui/material_ui.dart';
 import '../atajos.dart';
 import '../juego/modelos.dart';
 import '../juego/partida.dart';
-import 'avatar_pixel.dart';
+import '../demo/datos.dart';
+import 'cabecera.dart';
 import 'cosmeticos.dart';
 import 'dialogos.dart';
 import 'editor_mision.dart';
 import 'icono_mision.dart';
+import 'panel_hoy.dart';
 import 'tema.dart';
 
 class Inicio extends StatefulWidget {
-  const Inicio({super.key, required this.partida});
+  const Inicio({super.key, required this.partida, this.demo});
 
   final Partida partida;
+
+  /// Datos de ejemplo para ver el panel nuevo lleno.
+  final Demo? demo;
 
   @override
   State<Inicio> createState() => _InicioState();
@@ -62,10 +67,11 @@ class _InicioState extends State<Inicio> with WidgetsBindingObserver {
       body: SafeArea(
         child: Column(
           children: [
-            _Estado(p),
+            _cabecera(),
             if (p.tiendaCerrada) _Castigo(p),
             Expanded(
               child: switch (_pestana) {
+                0 when widget.demo != null => _panel(widget.demo!),
                 0 => _hoy(),
                 1 => _plan(),
                 2 => PestanaAvatar(
@@ -83,6 +89,8 @@ class _InicioState extends State<Inicio> with WidgetsBindingObserver {
         ),
       ),
       floatingActionButton: switch (_pestana) {
+        // El panel nuevo lleva el botón junto al título, sin tapar tarjetas.
+        0 when widget.demo != null => null,
         0 || 1 => FloatingActionButton.extended(
           icon: const Icon(Icons.add),
           label: const Text('Misión'),
@@ -128,6 +136,45 @@ class _InicioState extends State<Inicio> with WidgetsBindingObserver {
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 88),
           children: hijos,
         );
+
+  Widget _cabecera() {
+    final demo = widget.demo;
+    if (demo != null) {
+      final hechas = demo.tarjetas.where((t) => t.hecha);
+      return Cabecera(
+        p,
+        xpHoy: hechas.fold(0, (s, t) => s + t.xp),
+        hechas: hechas.length,
+        total: demo.tarjetas.length,
+      );
+    }
+    final hoy = p.misionesDeHoy;
+    final hechas = hoy.where(p.estaHecha);
+    return Cabecera(
+      p,
+      xpHoy: hechas.fold(0, (s, m) => s + m.dificultad.xp),
+      hechas: hechas.length,
+      total: hoy.length,
+    );
+  }
+
+  Widget _panel(Demo demo) => PanelHoy(
+    tarjetas: demo.tarjetas,
+    bloques: Demo.bloques,
+    actividad: p.diario,
+    alCrear: () async {
+      await abrirEditorMision(context, p);
+      if (mounted) setState(demo.recogerNuevas);
+    },
+    alAlternar: (t) {
+      setState(() => demo.alternar(t));
+      _aviso(
+        t.hecha
+            ? '¡Cumplida! +${t.xp} XP y +${t.monedas} monedas'
+            : 'Misión pendiente otra vez',
+      );
+    },
+  );
 
   Widget _hoy() {
     final hoy = p.misionesDeHoy;
@@ -324,91 +371,6 @@ class _Dato extends StatelessWidget {
       Icon(icono, size: 16, color: color),
       const SizedBox(width: 4),
       Text(texto, semanticsLabel: significado),
-    ],
-  );
-}
-
-class _Estado extends StatelessWidget {
-  const _Estado(this.p);
-
-  final Partida p;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-    child: Row(
-      children: [
-        RetratoAvatar(p.aspecto),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Wrap(
-                alignment: WrapAlignment.spaceBetween,
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 12,
-                children: [
-                  Text(
-                    'Nivel ${p.nivel}',
-                    style: Theme.of(context).textTheme.headlineSmall,
-                  ),
-                  _Dato(
-                    Icons.monetization_on,
-                    Tono.oro,
-                    '${p.monedas}',
-                    significado: '${p.monedas} monedas',
-                  ),
-                  _Dato(
-                    Icons.local_fire_department,
-                    Tono.racha,
-                    '${p.racha}',
-                    significado: 'racha de ${p.racha} días',
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              _barra(context, 'Vida', p.vida, Partida.vidaMaxima, Tono.vida),
-              const SizedBox(height: 4),
-              _barra(context, 'XP', p.xpEnNivel, p.xpParaSubir, Tono.xp),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
-
-  Widget _barra(
-    BuildContext context,
-    String nombre,
-    int valor,
-    int maximo,
-    Color color,
-  ) => Row(
-    children: [
-      SizedBox(
-        width: 36,
-        child: Text(nombre, style: const TextStyle(fontSize: 13)),
-      ),
-      Expanded(
-        child: TweenAnimationBuilder<double>(
-          tween: Tween(end: valor / maximo),
-          // Respeta "Reducir movimiento" del iPhone.
-          duration: MediaQuery.disableAnimationsOf(context)
-              ? Duration.zero
-              : const Duration(milliseconds: 400),
-          curve: Curves.easeOut,
-          builder: (_, v, _) => LinearProgressIndicator(
-            value: v,
-            color: color,
-            backgroundColor: Tono.borde,
-            minHeight: 10,
-            borderRadius: BorderRadius.circular(2),
-          ),
-        ),
-      ),
-      const SizedBox(width: 8),
-      Text('$valor/$maximo', style: const TextStyle(fontSize: 13)),
     ],
   );
 }
